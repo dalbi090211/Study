@@ -7,7 +7,7 @@
       "request": "launch",
       "args": [],
       "stopAtEntry": false,
-      "externalConsole": true,
+      "externalConsole": false,
       "cwd": "${fileDirname}",
       "program": "${fileDirname}/${fileBasenameNoExtension}.exe",
       "preLaunchTask": "C/C++: g++.exe build active file",
