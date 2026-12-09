@@ -83,11 +83,13 @@ class Vector{
         capacity = other.capacity;
 
         //포인터 멤버의 메모리 복사
-        startPtr = new T[capacity];
-        swapPtrData(other.startPtr, startPtr, size);
+        startPtr = static_cast<T*>(operator new(sizeof(T) * capacity));
+        for(int i = 0; i < size; i++){
+            new (startPtr + i) T(other.startPtr[i]);
+        }
     }
 
-    Vector(Vector<T>&& other){   //임시 객체가 들어오는 케이스(std::move(), Vector<int>()), 상대가 rvalue이므로 상대의 데이터를 그대로 가져다쓰고, 상대를 비워줌
+    Vector(Vector<T>&& other) noexcept {   //임시 객체가 들어오는 케이스(std::move(), Vector<int>()), 상대가 rvalue이므로 상대의 데이터를 그대로 가져다쓰고, 상대를 비워줌
         initialize();
 
         //기존 멤버 변수 복사
@@ -103,23 +105,32 @@ class Vector{
         other.capacity = 0;
     }
 
-    Vector<T>& operator=(const Vector<T>& other){   //일반 대입, 자신의 데이터를 비우고 복사를 수행
+    Vector<T>& operator=(const Vector<T>& other){   //복사 대입, 자신의 데이터를 비우고 복사를 수행
         if(this != &other){   //자기 자신을 대입하는 경우를 방지
-            delete[] startPtr;    //기존 포인터 메모리 해제
+            for(int i = 0; i < size; i++){
+                startPtr[i].~T();
+            }
+            operator delete(startPtr);
 
             size = other.size;
             capacity = other.capacity;
 
-            startPtr = new T[capacity];
-            swapPtrData(other.startPtr, startPtr, size);
+            T* newArr = static_cast<T*>(operator new(sizeof(T) * capacity));
+            for(int i = 0; i < size; i++){
+                new (newArr + i) T(other.startPtr[i]);
+            }
+            startPtr = newArr;
         }
 
         return *this;
     }
 
-    Vector<T>& operator=(Vector<T>&& other){    //임시 객체가 들어오는 케이스(std::move(), Vector<int>()), 상대가 rvalue이므로 상대의 데이터를 그대로 가져다쓰고, 상대를 비워줌
+    Vector<T>& operator=(Vector<T>&& other) noexcept {    //이동 대입, 가져오고 상대는 비움
         if(this != &other){   //자기 자신을 대입하는 경우를 방지
-            delete[] startPtr;    //기존 포인터 메모리 해제
+            for(int i = 0; i < size; i++){
+                startPtr[i].~T();
+            }
+            operator delete(startPtr);
 
             size = other.size;
             capacity = other.capacity;
@@ -138,7 +149,10 @@ class Vector{
     ~Vector(){
         cout << "delete vector" << endl;
 
-        delete[] startPtr;
+        for(int i = 0; i < size; i++){
+            startPtr[i].~T();
+        }
+        operator delete(startPtr);
     }
 
     void push_back(const T& value){
@@ -146,8 +160,26 @@ class Vector{
             resize();
         }
 
-        T* searchPtr = startPtr + size;
-        *searchPtr = value;
+        new (startPtr + size) T(value);
+        size++;
+    }
+
+    void push_back(T&& value){
+        if(size == capacity){
+            resize();
+        }
+        
+        new (startPtr + size) T(std::move(value));
+        size++;
+    }
+
+    template<typename... Args>
+    void emplace_back(Args&&... args){  //생성자를 호출하고 매개변수 args를 전달, 사용자 입장에서 생성자의 매개변수를 정확히 알아야 함.
+        if(size >= capacity){
+            resize();
+        }
+
+        new (startPtr + size) T(std::forward<Args>(args)...);
         size++;
     }
 
@@ -159,12 +191,16 @@ class Vector{
         else{
             T* searchPtr = startPtr + size - 1;
             T value = *searchPtr;
+            searchPtr->~T();
             size--;
             return value;
         }
     }
 
     void clear(){
+        for(int i = 0; i < size; i++){
+            startPtr[i].~T();
+        }
         size = 0;
     }
 
@@ -176,6 +212,7 @@ class Vector{
         else{
             T* searchPtr = startPtr + idx;
             swapPtrData(searchPtr + 1, searchPtr, size - idx - 1);
+            (*(startPtr + size - 1)).~T();
             size--;
         }
     }
@@ -265,15 +302,18 @@ class Vector{
 
             if(capacity == 0){  //첫 기동
                 capacity = startCapacity;
-                startPtr = new T[capacity];
+                startPtr = static_cast<T*>(operator new(sizeof(T) * capacity));
             }
             else{
                 //capacity를 늘리고 늘린 크기에 맞춰서 재할당, 이후 복사가 필요
                 int newCapacity = capacity * growthFactor;
-                T* newArr = new T[newCapacity];
+                T* newArr = static_cast<T*>(operator new(sizeof(T) * newCapacity));
 
-                swapPtrData(startPtr, newArr, size);
-                delete[] startPtr;
+                for(int i = 0; i < size; i++){
+                    new (newArr + i) T(std::move(*(startPtr + i)));
+                    (startPtr+i)->~T(); //기존 객체의 해제자 호출
+                }
+                operator delete(startPtr);   //기존 메모리 해제, 이미 할당된 메모리는 위의 for문에서 데이터를 이동후에 소멸자를 호출하므로 해제만 해도 됨
                 startPtr = newArr;
                 capacity = newCapacity;
             }
